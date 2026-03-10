@@ -1,0 +1,13 @@
+[project]
+name = "snapit"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "asyncpg>=0.30.0",
+    "fastapi-users[sqlalchemy]>=15.0.3",
+    "imagekitio>=5.1.1",
+    "sqlalchemy>=2.0.46",
+    "uvicorn[standard]>=0.34.0",
+]
