@@ -1,7 +1,8 @@
 from fastapi import FastAPI, HTTPException, File, UploadFile, Form, Depends
 from contextlib import asynccontextmanager
-from .db import Post, create_db, get_async_session
-from .schemas import PostResponse, PostUpdate
+from .db import Post, User, create_db, get_async_session
+from .schemas import PostResponse, PostUpdate, UserRead, UserCreate, UserUpdate
+from .auth import fastapi_users, auth_backend, current_active_user
 from images import imagekit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,16 +17,42 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Snapit API", lifespan=lifespan)
 
 
+# ── Auth routes ──────────────────────────────────────────────────────
+
+app.include_router(
+    fastapi_users.get_auth_router(auth_backend),
+    prefix="/auth",
+    tags=["Auth"],
+)
+
+app.include_router(
+    fastapi_users.get_register_router(UserRead, UserCreate),
+    prefix="/auth",
+    tags=["Auth"],
+)
+
+app.include_router(
+    fastapi_users.get_users_router(UserRead, UserUpdate),
+    prefix="/users",
+    tags=["Users"],
+)
+
+
+# ── Public routes ────────────────────────────────────────────────────
+
 @app.get("/")
 def home():
     return {"message": "Welcome to Snapit 📸"}
 
+
+# ── Post routes (protected) ─────────────────────────────────────────
 
 @app.post("/upload", response_model=PostResponse, status_code=201)
 async def create_post(
     file: UploadFile = File(...),
     caption: str = Form(""),
     session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
 ):
     """Upload an image to ImageKit and create a new post."""
 
@@ -58,6 +85,7 @@ async def create_post(
         imagekit_file_id=result.file_id,
         media_type=file.content_type,
         file_name=file_stem,
+        owner_id=user.id,
     )
     session.add(post)
     await session.commit()
@@ -90,11 +118,15 @@ async def update_post(
     post_id: str,
     update: PostUpdate,
     session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
 ):
-    """Update a post's caption."""
+    """Update a post's caption. Only the owner can update."""
     post = await session.get(Post, post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+
+    if post.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="You can only edit your own posts")
 
     if update.caption is not None:
         post.caption = update.caption
@@ -105,11 +137,18 @@ async def update_post(
 
 
 @app.delete("/posts/{post_id}", status_code=204)
-async def delete_post(post_id: str, session: AsyncSession = Depends(get_async_session)):
-    """Delete a post and its image from ImageKit."""
+async def delete_post(
+    post_id: str,
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
+):
+    """Delete a post and its image from ImageKit. Only the owner can delete."""
     post = await session.get(Post, post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+
+    if post.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="You can only delete your own posts")
 
     # Delete image from ImageKit if we have a file ID
     if post.imagekit_file_id:
