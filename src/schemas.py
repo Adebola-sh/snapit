@@ -31,7 +31,7 @@ class PostResponse(BaseModel):
     media_type: str | None
     file_name: str | None
     created_at: datetime
-    owner_id: str | None = None
+    owner_id: uuid.UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
